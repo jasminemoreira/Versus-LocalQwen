@@ -230,6 +230,26 @@ export function loadExtraTestPatterns(workspace: string): RegExp[] {
 
 const SHELL_WRAPPERS = new Set(["bash", "sh", "zsh", "dash"]);
 
+/**
+ * True when one simple command (its words) matches a test-runner pattern. The executable
+ * is matched as written AND by its file name: a runner called through a path —
+ * `.venv/bin/pytest`, `.venv/bin/python -m pytest`, `node_modules/.bin/jest`,
+ * `C:\proj\.venv\Scripts\pytest.exe` — is the same runner. The patterns anchor on the
+ * bare name, so before this a project whose tools live in a virtualenv never had a test
+ * run recorded (lastTestOutcome stayed null with the suite green).
+ */
+export function segmentMatchesTest(words: string[], patterns: RegExp[]): boolean {
+  if (!words.length) return false;
+  const text = words.join(" ");
+  if (patterns.some((p) => p.test(text))) return true;
+  const head = words[0];
+  if (!/[\\/]/.test(head)) return false;
+  const name = head.split(/[\\/]/).pop()!.replace(/\.exe$/i, "");
+  if (!name) return false;
+  const byName = [name, ...words.slice(1)].join(" ");
+  return patterns.some((p) => p.test(byName));
+}
+
 function segmentIsTest(words: string[], patterns: RegExp[], depth: number): boolean {
   if (!words.length) return false;
   // `bash -c "npm test"` — look inside the script argument
@@ -239,8 +259,7 @@ function segmentIsTest(words: string[], patterns: RegExp[], depth: number): bool
       return parseShell(words[ci + 1]).some((s) => segmentIsTest(s.words, patterns, depth + 1));
     }
   }
-  const text = words.join(" ");
-  return patterns.some((p) => p.test(text));
+  return segmentMatchesTest(words, patterns);
 }
 
 /** True when some simple command in `cmd` is a test-runner invocation. */

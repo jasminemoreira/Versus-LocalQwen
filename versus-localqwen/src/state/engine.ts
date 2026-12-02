@@ -4,7 +4,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { randomUUID, createHash } from "crypto";
 import { VERSUS_VERSION } from "../version";
-import { parseShell, TEST_COMMAND_PATTERNS, loadExtraTestPatterns, testRunLocation } from "../shell-parse";
+import { parseShell, TEST_COMMAND_PATTERNS, loadExtraTestPatterns, testRunLocation, segmentMatchesTest } from "../shell-parse";
 import {
   PhaseState,
   Decision,
@@ -1302,7 +1302,7 @@ export class StateEngine {
     // the count and S6 under-counted. Flags, `--`, `cd` and pipes drop out; the suite stays.
     const patterns = [...TEST_COMMAND_PATTERNS, ...loadExtraTestPatterns(this.workspacePath)];
     for (const seg of parseShell(cmd)) {
-      if (!patterns.some((p) => p.test(seg.words.join(" ")))) continue;
+      if (!segmentMatchesTest(seg.words, patterns)) continue;
       const kept = seg.words.filter((w) => w !== "--" && !/^--?[\w-]+(=.*)?$/.test(w)).map((w) => w.toLowerCase());
       return kept.join(" ").slice(0, 80);
     }

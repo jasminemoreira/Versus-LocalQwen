@@ -42,7 +42,7 @@ import { handleMarkExitCriterion, handleRecordDecision, handleRecordCheckOutcome
 import { handleAdvancePhase, handleExportCycle } from "../mcp/tools/transition-tools";
 import { handleUpdateProjectSpec } from "../mcp/tools/state-tools";
 import { VERSUS_VERSION } from "../version";
-import { testRunLocation } from "../shell-parse";
+import { isTestCommand, testRunLocation } from "../shell-parse";
 import { createHash } from "crypto";
 import { getSafeguardsForPhase, validateSafeguard } from "../rules/safeguards";
 import {
@@ -235,6 +235,21 @@ test("initProject creates state.json", () => {
   // Verify persistence
   const statePath = path.join(workspace, ".versus", "state.json");
   assert.ok(fs.existsSync(statePath));
+});
+
+test("0.15.2: a runner called through a path is a test run (virtualenv, node_modules/.bin)", () => {
+  // e-kbe (Versus Claude): 324 tests green through .venv/bin/pytest, lastTestOutcome stayed null.
+  assert.ok(isTestCommand(".venv/bin/pytest -q"));
+  assert.ok(isTestCommand(".venv/bin/python -m pytest tests/"));
+  assert.ok(isTestCommand("/home/u/proj/.venv/bin/python3.12 -m pytest"));
+  assert.ok(isTestCommand("cd sub && ../.venv/bin/pytest; echo \"VERSUS_TEST_EXIT=$?\""));
+  assert.ok(isTestCommand("C:/proj/.venv/Scripts/pytest.exe -q"));
+  assert.ok(isTestCommand("node_modules/.bin/jest --ci"));
+  assert.ok(isTestCommand("./gradlew test"), "patterns that already allowed ./ still match");
+  // A path does not make anything a runner: the NAME still has to be one.
+  assert.strictEqual(isTestCommand(".venv/bin/pip install pytest"), false);
+  assert.strictEqual(isTestCommand("/usr/bin/cat pytest.ini"), false);
+  assert.strictEqual(isTestCommand(".venv/bin/ruff check ."), false);
 });
 
 test("initProject rejects if already exists", () => {
