@@ -59,6 +59,40 @@ export const askUserTool: Tool = {
 /** The literal a caller can look for to tell "the user said no" from "the host cannot ask". */
 export const ELICITATION_UNAVAILABLE = "elicitation-unavailable";
 
+/**
+ * How long an ask_user form may stay open. The MCP SDK gives every request 60 s unless told
+ * otherwise, and a person who picks "Other" and types an answer in their own words easily
+ * takes longer: the form expired mid-sentence, the tool returned an error, and the model
+ * asked again, offering fewer options "to be quicker". A question waits for the person.
+ */
+export const ASK_USER_TIMEOUT_MS = 30 * 60_000;
+
+/** The form never came back: it expired, or the client failed to show it. */
+export function askFailed(err: unknown, question: string): string {
+  const message = err instanceof Error ? err.message : String(err);
+  const timedOut = (err as { code?: number } | undefined)?.code === -32001 || /timed?\s*out/i.test(message);
+  return JSON.stringify(
+    timedOut
+      ? {
+          status: "timeout",
+          question,
+          instruction:
+            "The form expired before the user finished answering; they may still have been typing. " +
+            "It is not impatience and not a refusal. Do NOT re-ask with fewer or simpler options and do " +
+            "not ask them to be quicker. Tell them the form expired, ask the same question in chat, and " +
+            "wait for their reply.",
+        }
+      : {
+          status: "error",
+          question,
+          error: message.slice(0, 300),
+          instruction:
+            "The form could not be shown or did not come back. Ask the same question in chat and wait " +
+            "for the user's reply; do not decide for them.",
+        }
+  );
+}
+
 /** The way out of a closed list, offered as one of its entries rather than a second field. */
 export const OTHER_OPTION = "Other — let me answer in my own words";
 
@@ -103,14 +137,19 @@ export async function handleAskUser(
         }
       : { type: "string" as const, title: "Your answer" };
 
-  const result = await elicitor.elicit({
-    message,
-    requestedSchema: {
-      type: "object",
-      properties: { answer },
-      required: ["answer"],
-    },
-  });
+  let result: Awaited<ReturnType<Elicitor["elicit"]>>;
+  try {
+    result = await elicitor.elicit({
+      message,
+      requestedSchema: {
+        type: "object",
+        properties: { answer },
+        required: ["answer"],
+      },
+    });
+  } catch (err) {
+    return askFailed(err, question);
+  }
 
   if (result.action !== "accept") {
     return JSON.stringify({

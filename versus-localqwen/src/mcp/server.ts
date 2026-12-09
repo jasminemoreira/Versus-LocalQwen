@@ -15,7 +15,7 @@ import * as path from "path";
 import { VERSUS_VERSION } from "../version";
 import { StateEngine } from "../state/engine";
 import { ALL_TOOLS, handleToolCall } from "./tools/index";
-import { Elicitor } from "./tools/ask-tools";
+import { ASK_USER_TIMEOUT_MS, Elicitor } from "./tools/ask-tools";
 
 function getWorkspacePath(): string {
   // Priority: --workspace arg > CLAUDE_PROJECT_DIR env > VERSUS_WORKSPACE env > cwd
@@ -63,7 +63,7 @@ async function main() {
     // Cast at the adapter: the tool describes its form with a plain object so it
     // stays testable without the SDK, and the client validates the schema anyway.
     elicit: (params) =>
-      server.elicitInput({ ...params, mode: "form" } as Parameters<typeof server.elicitInput>[0]),
+      server.elicitInput({ ...params, mode: "form" } as Parameters<typeof server.elicitInput>[0], { timeout: ASK_USER_TIMEOUT_MS }),
   };
 
   server.setRequestHandler(ListToolsRequestSchema, async () => {

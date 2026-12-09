@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.15.3] - 2026-12-09
+
+### Fixed: the ask_user form expired after 60 seconds
+User report: while typing an answer of their own instead of one of the offered options, the form timed out, the agent asked the same question again, and then offered fewer options "to be quicker". The MCP SDK gives every request 60 s unless told otherwise, and `elicitInput` was called without a timeout.
+
+- **The form now waits up to 30 minutes** (`ASK_USER_TIMEOUT_MS`).
+- **An expired form returns `status: "timeout"`, not a tool error.** The model is told that this is not impatience or a refusal, that it must not re-ask with fewer or simpler options, and that it should ask the same question in chat and wait. A form that fails for any other reason returns `status: "error"` with the same instruction to ask in chat.
+- Regression tests: an expired form is reported as `timeout`, and `server.ts` passes the timeout to `elicitInput`.
+
 ## [0.15.2] - 2026-12-02
 
 ### Fixed: tools installed in a virtualenv were invisible

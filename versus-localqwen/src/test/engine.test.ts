@@ -33,7 +33,7 @@ import {
   INSTRUCTIONS_BEGIN,
   writeAgentInstructions,
 } from "../setup";
-import { ELICITATION_UNAVAILABLE, OTHER_OPTION, handleAskUser } from "../mcp/tools/ask-tools";
+import { ASK_USER_TIMEOUT_MS, ELICITATION_UNAVAILABLE, Elicitor, OTHER_OPTION, handleAskUser } from "../mcp/tools/ask-tools";
 import { askToolScore, bestAskTool, looksLikeAskTool, rankAskTools } from "../ask-tool";
 import { fitDecisions, handleGetPhaseState } from "../mcp/tools/state-tools";
 import { handleRecordTestOutcome } from "../mcp/tools/loop-tools";
@@ -2585,6 +2585,27 @@ asyncTest("the dialog asks one thing, so it is one page", async () => {
   const e = elicitorThatAnswers({ answer: "yes" });
   await handleAskUser(e, { question: "Ship it?", options: ["yes", "no"] });
   assert.deepStrictEqual(Object.keys(e.seen[0].requestedSchema.properties), ["answer"]);
+});
+
+asyncTest("0.15.3: a form that expires is a timeout, not a refusal; the model is told not to rush the user", async () => {
+  const expired: Elicitor = {
+    supportsElicitation: () => true,
+    elicit: async () => { throw Object.assign(new Error("MCP error -32001: Request timed out"), { code: -32001 }); },
+  };
+  const r = JSON.parse(await handleAskUser(expired, { question: "Q?", options: ["a"] }));
+  assert.strictEqual(r.status, "timeout");
+  assert.strictEqual(r.question, "Q?", "the question comes back so it can be asked again in chat");
+  assert.ok(r.instruction.includes("Do NOT re-ask with fewer or simpler options"));
+  const broken: Elicitor = { supportsElicitation: () => true, elicit: async () => { throw new Error("connection closed"); } };
+  const b = JSON.parse(await handleAskUser(broken, { question: "Q?" }));
+  assert.strictEqual(b.status, "error");
+  assert.ok(b.instruction.includes("in chat"));
+});
+
+test("0.15.3: the form waits for the person, not for the SDK's 60 s request default", () => {
+  assert.ok(ASK_USER_TIMEOUT_MS >= 10 * 60_000, "typing an answer in your own words takes minutes");
+  const src = fs.readFileSync(path.join(__dirname, "..", "..", "src", "mcp", "server.ts"), "utf-8");
+  assert.ok(/elicitInput\([^;]*\{ timeout: ASK_USER_TIMEOUT_MS \}\)/.test(src), "server.ts must pass the timeout to elicitInput");
 });
 
 asyncTest("choosing to answer freely asks again without the list", async () => {
