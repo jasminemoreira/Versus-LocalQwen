@@ -32,6 +32,10 @@ import {
   LENS_MARKER,
   VERSION_MARK,
   MatrixFinding,
+  MatrixVerdict,
+  RESOLUTION_STATUSES,
+  REVIEW_STATUSES,
+  parseMatrix,
   parseMatrixFindings,
   parseMatrixIterations,
 } from "./artifacts";
@@ -254,7 +258,11 @@ export class StateEngine {
     // 2→3: matrix modules must exist in the architecture (union of all versions),
     // and every lens column must be a canonical name declared for its round.
     const moduleDrift = from === 2 ? this.moduleTraceabilityErrors() : [];
-    const lensErrors = from === 2 ? this.lensColumnErrors() : [];
+    const lensErrors = from === 2 ? [...this.lensColumnErrors(), ...this.reviewErrors()] : [];
+
+    // 0.16.0: leaving Phase 3 — forward to 4 or back to 2 — needs each 🔴/🟡 of this
+    // round answered in the matrix's `### Resoluções` table (resolvido/aceito/adiado).
+    if (from === 3) lensErrors.push(...this.resolutionErrors());
 
     // 6→7: Phase 6 re-checks what earlier phases decided — every critical the
     // critique raised, and every premise the architecture numbered.
@@ -752,7 +760,10 @@ export class StateEngine {
    */
   private moduleTraceabilityErrors(): string[] {
     const arch = this.tableColumn2("technical/architecture.md", "M-\\d+");
-    const matrix = this.tableColumn2("design/coverage-matrix.md", "(?!M-)[A-Za-z]{1,4}-\\d+");
+    // Finding rows only: resolution/review rows carry a status, not a module, in column 2.
+    const matrix = new Set(
+      parseMatrixFindings(this.readArtifact("design/coverage-matrix.md")).map((f) => f.module.toLowerCase()).filter((m) => m)
+    );
     if (arch.size === 0 || matrix.size === 0) return [];
     const drift = [...matrix].filter((mod) => !arch.has(mod));
     if (drift.length === 0) return [];
@@ -1012,6 +1023,115 @@ export class StateEngine {
     }
 
     return out;
+  }
+
+  /** A finding that only repeats another (`duplica: P-01`) is resolved with its original. */
+  private static isDuplicate(f: MatrixFinding): boolean {
+    return /duplica\s*:\s*(?!M-)[A-Za-z]{1,4}-\d+/i.test(f.description);
+  }
+
+  /**
+   * Phase 3 exit (3→4 and the 3→2 loop-back), 0.16.0: every 🔴 and 🟡 finding of the
+   * current critique iteration has a row in a `### Resoluções` table of the matrix, with
+   * status resolvido / aceito / adiado. Before, "say how you resolved P-01" had no place
+   * to go — it lived in the chat, so the next iteration was critiqued with the findings
+   * on file but not what was done about them, and nothing told a regression from a new
+   * defect. Duplicates are covered by their original. Form only: whether the resolution
+   * is real stays human. Legacy matrices without `## Iteração` headers: all findings.
+   */
+  private resolutionErrors(): string[] {
+    const { findings, resolutions } = parseMatrix(this.readArtifact("design/coverage-matrix.md"));
+    if (findings.length === 0) return [];
+    const iter = this.critiqueRound();
+    const tagged = findings.some((f) => f.iteration !== null);
+    const scope = findings.filter((f) => (tagged ? f.iteration === iter : true));
+    const due = scope.filter((f) => /🔴|🟡/.test(f.severity) && !StateEngine.isDuplicate(f));
+    if (due.length === 0) return [];
+    const byId = new Map<string, MatrixVerdict>();
+    for (const r of resolutions) byId.set(r.id, r);                 // last row wins
+    const missing = due.filter((f) => !byId.has(f.id));
+    const invalid = due.filter((f) => {
+      const r = byId.get(f.id);
+      return r !== undefined && !RESOLUTION_STATUSES.includes(r.status);
+    });
+    const errs: string[] = [];
+    if (missing.length) {
+      errs.push(
+        `[Phase 3] resolutions: ${missing.length} 🔴/🟡 finding(s) of iteration ${iter} have no row in a ` +
+        `\`### Resoluções\` table of specs/design/coverage-matrix.md: ${missing.map((f) => f.id).join(", ")}. ` +
+        `Under the \`## Iteração ${iter}\` section, add \`### Resoluções — V(${iter}) → V(${iter + 1})\` with one row per finding: ` +
+        `\`| id | status | how |\`, status resolvido / aceito / adiado. The next critique round checks the resolved ones ` +
+        `against the new architecture — an answer that lives only in the chat cannot be checked.`
+      );
+    }
+    if (invalid.length) {
+      errs.push(
+        `[Phase 3] resolutions: row(s) ${invalid.map((f) => `${f.id} ("${byId.get(f.id)!.rest.split(" | ")[0]}")`).join(", ")} ` +
+        `must start the status cell with resolvido / aceito / adiado (or resolved / accepted / deferred).`
+      );
+    }
+    return errs;
+  }
+
+  /**
+   * Phase 2 exit in iteration N ≥ 2 (0.16.0): every finding an earlier iteration marked
+   * `resolvido` has a row in this iteration's `### Revisão` table — mantido (still holds
+   * in V(N)), regrediu (came back: the row names the NEW finding id of this iteration
+   * that records it) or obsoleto (the module or the premise is gone). Before, no rule
+   * asked the critic to use the history at all: a resolved critical could come back in
+   * V(N+1) and be seen only at the 6→7 gate, in code. The blind lens pass comes first
+   * (guidance); this check sees that the review exists, not the order it was done in.
+   * Engages only when the matrix carries `## Iteração` headers. Findings already found
+   * obsoleto or regrediu in an earlier review are not asked again.
+   */
+  private reviewErrors(): string[] {
+    const iter = this.critiqueRound();
+    if (iter < 2) return [];
+    const { findings, resolutions, reviews } = parseMatrix(this.readArtifact("design/coverage-matrix.md"));
+    if (!findings.some((f) => f.iteration !== null)) return [];
+    const resolved = new Map<string, MatrixVerdict>();
+    for (const r of resolutions) resolved.set(r.id, r);
+    const closed = new Set(
+      reviews.filter((v) => v.iteration !== null && v.iteration < iter && (v.status === "regrediu" || v.status === "obsoleto")).map((v) => v.id)
+    );
+    const due = findings.filter((f) =>
+      f.iteration !== null && f.iteration < iter && resolved.get(f.id)?.status === "resolvido" && !closed.has(f.id)
+    );
+    if (due.length === 0) return [];
+    const current = reviews.filter((v) => v.iteration === iter);
+    const byId = new Map<string, MatrixVerdict>();
+    for (const v of current) byId.set(v.id, v);
+    const newIds = new Set(findings.filter((f) => f.iteration === iter).map((f) => f.id));
+    const errs: string[] = [];
+    const missing = due.filter((f) => !byId.has(f.id));
+    if (missing.length) {
+      errs.push(
+        `[Phase 2] review: iteration ${iter} has not re-checked ${missing.length} finding(s) an earlier iteration resolved: ` +
+        `${missing.map((f) => f.id).join(", ")}. AFTER the blind lens pass on V(${iter}), add \`### Revisão — resoluções anteriores contra V(${iter})\` ` +
+        `under \`## Iteração ${iter}\`, one row per resolved finding: \`| id | status | evidence |\`, status mantido / regrediu / obsoleto. ` +
+        `A resolved critical that came back is otherwise seen only at 6→7, in code.`
+      );
+    }
+    for (const f of due) {
+      const v = byId.get(f.id);
+      if (!v) continue;
+      if (!REVIEW_STATUSES.includes(v.status)) {
+        errs.push(
+          `[Phase 2] review row ${f.id}: status "${v.rest.split(" | ")[0]}" must start with mantido / regrediu / obsoleto ` +
+          `(or held / regressed / obsolete).`
+        );
+      } else if (v.status === "regrediu") {
+        const cited = (v.rest.match(/(?<![A-Za-z])(?!M-)[A-Za-z]{1,4}-\d+/g) ?? []).filter((id) => newIds.has(id));
+        if (cited.length === 0) {
+          errs.push(
+            `[Phase 2] review row ${f.id}: marked regrediu but names no finding of iteration ${iter}. Record the regression ` +
+            `as a NEW finding row in this iteration (new id) and cite it, e.g. \`| ${f.id} | regrediu → P-09 | … |\` — ` +
+            `so Phase 3 resolves it and Phase 6 traces it.`
+          );
+        }
+      }
+    }
+    return errs;
   }
 
   /**
@@ -1769,6 +1889,16 @@ export class StateEngine {
       if (cur <= 6) pending.push("6→7 now needs a '## Desvios' section in the current architecture version, and every promised test id (T-xx) present in a test file");
       const unguarded = this.lessons().filter((l) => !l.guard).length;
       if (unguarded) pending.push(`specs/references/lessons.md — ${unguarded} lesson(s) without 'guard: <test id>' or 'guard: none' (required to close the cycle)`);
+    }
+    if ((from === null || /^0\.15\./.test(from)) && cur <= 3) {
+      pending.push(
+        "leaving Phase 3 (to 4, or back to 2) now needs a '### Resoluções' table in specs/design/coverage-matrix.md — " +
+        "one row per 🔴/🟡 finding of the iteration: id | resolvido/aceito/adiado | how (0.16.0)"
+      );
+      pending.push(
+        "in iteration 2+ of the 2↔3 loop, Phase 2 now ends with a '### Revisão' table re-checking each finding resolved " +
+        "earlier against the new version: id | mantido/regrediu/obsoleto | evidence (0.16.0)"
+      );
     }
     this.state.versusVersion = VERSUS_VERSION;
     if (!this.state.migrations) this.state.migrations = [];

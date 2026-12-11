@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.16.0] - 2026-12-11
+
+### The 2↔3 loop uses its own history, in a fixed order (port of Versus Claude 0.20.0)
+The coverage matrix and the architecture doc already gained one section per iteration, so each new version was critiqued with the earlier findings in the same file. But no rule said whether the critic should use them, Phase 3's answers had nowhere to be written down, and nothing told a regression apart from a new defect. A resolved critical that came back in V(N+1) showed up only at the 6→7 gate, in code. Earlier projects had exactly that case: an O(n²) said to be removed came back in a filter.
+
+- **Resolutions are written to the matrix.** Phase 3 adds `### Resoluções — V(N) → V(N+1)` under the iteration's section, with one row per 🔴/🟡 finding: `id | resolvido / aceito / adiado | how`. A `duplica:` row is covered by its original, and 🟢 findings are optional. **Leaving Phase 3 is blocked** until every 🔴/🟡 of the iteration has a row. That applies to 3→4 and to the 3→2 loop-back.
+- **From iteration 2 on, a blind pass comes first and a review follows.** Phase 2 critiques V(N) without opening the earlier sections, so it is not anchored on the old findings. Then it adds `### Revisão — resoluções anteriores contra V(N)`, re-checking every finding marked `resolvido` in an earlier round: `mantido`, `regrediu → <new id>` (the regression is recorded as a new finding of this iteration) or `obsoleto`.
+  - **2→3 is blocked** until every finding resolved earlier has a review row and every `regrediu` cites a finding id of the current iteration.
+  - A finding closed as `regrediu` or `obsoleto` is not asked again.
+  - `aceito` and `adiado` findings were never claimed fixed, so they are not reviewed.
+  - The engine checks that the review exists, not that it came after the blind pass.
+- **Parser:** rows under `### Resoluções` and `### Revisão` are not read as findings. Before, they would have failed the lens column and module traceability checks.
+  - English headers are accepted (`### Resolutions`, `### Review`).
+  - Statuses accept English synonyms (resolved/accepted/deferred, held/regressed/obsolete) and decoration.
+- **Legacy:** this build already requires the `## Iteração N` heading from round 2 on, so the review gate always knows which round a finding belongs to. Projects opened from 0.15.x get both new requirements in the update notice.
+- 8 tests. This does not show that the history helps the loop converge; that is still unmeasured.
+
 ## [0.15.3] - 2026-12-09
 
 ### Fixed: the ask_user form expired after 60 seconds

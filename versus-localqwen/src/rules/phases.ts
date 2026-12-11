@@ -138,8 +138,8 @@ export const EXIT_CRITERIA: ExitCriterionDef[] = [
   { phase: 2, criterion: "concentration_analyzed", description: "Concentration analysis performed (by module and by lens)", required: true },
 
   // Phase 3
-  { phase: 3, criterion: "criticals_addressed", description: "All critical findings addressed", required: true },
-  { phase: 3, criterion: "important_decided", description: "All important findings with decision", required: true },
+  { phase: 3, criterion: "criticals_addressed", description: "All critical findings addressed — each 🔴 of the iteration has a row (resolvido / aceito / adiado) in the matrix's '### Resoluções' table", required: true },
+  { phase: 3, criterion: "important_decided", description: "All important findings with decision — each 🟡 of the iteration has a row in the matrix's '### Resoluções' table", required: true },
   { phase: 3, criterion: "scope_preserved", description: "Phase 0 scope preserved (anti-scope-creep)", required: true },
   { phase: 3, criterion: "architecture_simplified", description: "Architecture simpler than previous", required: true },
 

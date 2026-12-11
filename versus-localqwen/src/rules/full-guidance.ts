@@ -492,6 +492,26 @@ Each non-activated lens still needs its own individual justification — the tex
 This is the phase that most often crosses R6's budget: twelve lenses over every module easily passes 40 findings, and 40 rows in one emission is over the host's 60-second cap. Split it — persist in appended calls, display in blocks, announce the range of each ("findings 1-30 of 47"). Complete in blocks is what R5 asks for; one oversized emission produces no table at all.
 One row per finding: id | module | lens | severity | description. Every module × lens pair (universal + activated conditional) must be accounted for — a pair that produced nothing is a valid result, recorded as such rather than left out.
 
+### Iteration 2+ of the 2↔3 loop: blind pass FIRST, then review what was resolved (MANDATORY):
+The matrix keeps every earlier round — its findings and, in each \`### Resoluções\` table, what Phase 3 did about them. Use that history in a fixed order, so it catches regressions without anchoring the critique:
+
+1. **Blind pass.** Apply the lenses to V(N) as if it were new: generate the failure scenarios from the CURRENT architecture and the lens questions, and write them as the \`## Iteração N — V(N)\` findings. Do NOT open the earlier sections before this pass is written — reading old findings first turns the critique into confirming them, and the exclusive contribution each lens makes stops being measurable. A defect you find again is a new row with a new id.
+2. **Review.** Then read the earlier \`### Resoluções\` tables and re-check, against V(N), every finding marked \`resolvido\`. Under the same \`## Iteração N\` section write:
+
+\`\`\`
+### Revisão — resoluções anteriores contra V(N)
+
+| id   | status            | evidence |
+|------|-------------------|----------|
+| P-01 | mantido           | V(2) M-01 still uses prepared statements |
+| A-03 | regrediu → A-11   | the new search module imports ui again |
+| P-05 | obsoleto          | module export removed in V(2) |
+\`\`\`
+
+   \`mantido\` = the fix still holds in V(N); \`regrediu → <id>\` = it came back — record it as a NEW finding of this iteration (the blind pass may already have it) and cite that id, so Phase 3 resolves it and Phase 6 traces it; \`obsoleto\` = the module or premise no longer exists. A finding closed as \`regrediu\` or \`obsoleto\` is not asked again in later rounds. Findings \`aceito\`/\`adiado\` were never claimed fixed — they need no review.
+
+\`advance_phase()\` to Phase 3 is BLOCKED in iteration 2+ until every finding resolved in an earlier round has a review row, and every \`regrediu\` cites a finding id of this iteration. The engine checks that the review exists — not that it came after the blind pass; that order is yours to keep.
+
 ### Concentration analysis (MANDATORY after the matrix) (⚠️ MUST DISPLAY analysis in chat):
 - **Concentration by module:** Module with findings across ALL lenses → probably poorly conceived → requires REDESIGN, not patch.
 - **Concentration by lens:** Lens with findings across ALL modules → SYSTEMIC failure (e.g.: no parameter has a reference, no module testable in isolation).
@@ -558,6 +578,21 @@ Trade-offs resolved by the HUMAN OPERATOR (S2: stopping criterion is the user's)
 ### Step 0 — Read \`specs/design/coverage-matrix.md\`:
 Address the findings **by id**, one at a time, from that file rather than from memory — Phase 2 wrote it precisely so this phase survives a compaction between the two. Record what each id resolved to, and where a finding was accepted as risk rather than fixed, record_decision it against its id. An id you cannot account for is scope you deferred silently (AP10).
 
+### Persist each answer in the matrix (MANDATORY — BLOCKS leaving Phase 3):
+Under the iteration's \`## Iteração N — V(N)\` section of \`specs/design/coverage-matrix.md\`, append:
+
+\`\`\`
+### Resoluções — V(N) → V(N+1)
+
+| id   | status    | how |
+|------|-----------|-----|
+| P-01 | resolvido | auth uses prepared statements (V(N+1) M-01) |
+| A-03 | aceito    | cycle kept for v1 — record_decision, approved by the user |
+| R-02 | adiado    | retry policy deferred to v2 — record_decision |
+\`\`\`
+
+One row per 🔴 and 🟡 finding of THIS iteration (a \`duplica:\` row is answered by its original; 🟢 rows are optional). Status: \`resolvido\` (the design change that removes it), \`aceito\` (kept, with the justification in record_decision), \`adiado\` (deferred, with record_decision). The answer has to live in the file, not in the chat: the next critique round re-checks every \`resolvido\` against V(N+1), and Phase 6 traces every 🔴 to a test. \`advance_phase()\` out of Phase 3 — to Phase 4, or back to Phase 2 — is BLOCKED until every 🔴/🟡 of the iteration has a row with one of these statuses.
+
 ### Updating the architecture doc: APPEND V(N+1), never overwrite V(N).
 Add a new \`## V(N+1)\` section to \`specs/technical/architecture.md\`, with its own module table — do NOT replace the previous one. The Phase 2↔3 loop critiques a DIFFERENT architecture each round: a finding from iteration 1 can name a module that V(2) removed. Overwrite it and that finding points at a module no artifact records any more, so the per-module traceability the coverage matrix exists for breaks exactly where the design changed most. Keep every version; the last section is the current one. Carry over the \`T-xx\` test promises that still hold into V(N+1), and drop the ones the simplification removed: Phase 6 checks the CURRENT version's ids against the test files.
 
@@ -576,7 +611,7 @@ Add a new \`## V(N+1)\` section to \`specs/technical/architecture.md\`, with its
 **Step 1 — Compute (AI does this):**
 - Compare V(N) architecture with V(N+1): count modules added, removed, or significantly restructured
 - Structural change % = (modules changed / total modules) × 100
-- Count remaining 🔴 criticals from the Phase 2 matrix that were NOT resolved
+- Count remaining 🔴 criticals from the Phase 2 matrix that were NOT resolved (rows of this iteration's \`### Resoluções\` not marked \`resolvido\`)
 
 **Step 2 — Present (⚠️ MUST DISPLAY in chat):**
 Show the computed values AND the reference table:

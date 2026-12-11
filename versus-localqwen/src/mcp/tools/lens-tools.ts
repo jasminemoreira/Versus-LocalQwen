@@ -153,6 +153,12 @@ export function handleRecordActivatedLenses(
       `Head this round's findings in specs/design/coverage-matrix.md with ` +
       `'## Iteração ${entry.iteration} — V(${entry.againstVersion})', keeping the previous rounds below ` +
       `it. The lens column of each finding must be a canonical name, and a conditional one must be in ` +
-      `the set just recorded.`,
+      `the set just recorded.` +
+      (entry.iteration >= 2
+        ? ` This is round ${entry.iteration}: write the blind lens pass on V(${entry.againstVersion}) FIRST, without ` +
+          `opening the earlier sections; THEN add '### Revisão — resoluções anteriores contra V(N)' re-checking every ` +
+          `finding an earlier '### Resoluções' table marked resolvido (mantido / regrediu → <new id> / obsoleto). ` +
+          `2→3 is blocked without it.`
+        : ""),
   });
 }
