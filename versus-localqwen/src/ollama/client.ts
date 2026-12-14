@@ -88,6 +88,17 @@ export async function modelInfo(
   return show?.model_info as Record<string, unknown> | undefined;
 }
 
+/**
+ * Loads `model` into the server without generating anything (a /api/generate with
+ * no prompt only loads), at whatever window the server gives it, and keeps it
+ * resident for `keepAlive`. The window can only be sized against a loaded model:
+ * the free VRAM it is measured from means nothing otherwise (0.17.1). A first load
+ * of a large model reads tens of GB from disk, hence the long timeout.
+ */
+export async function loadModel(baseUrl: string, model: string, keepAlive = "10m"): Promise<void> {
+  await getJson(`${baseUrl}/api/generate`, { model, keep_alive: keepAlive }, 300_000);
+}
+
 export async function describeWindow(baseUrl: string, model: string): Promise<ModelWindow> {
   const show = await getJson(`${baseUrl}/api/show`, { model });
   const running = await listRunning(baseUrl).catch(() => [] as RunningModel[]);

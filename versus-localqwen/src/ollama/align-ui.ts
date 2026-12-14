@@ -15,13 +15,15 @@ import { Fit } from "./vram";
  */
 export async function promptForNumCtx(
   suggested: number | null,
-  fit?: Fit | null
+  fit?: Fit | null,
+  notMeasured?: string
 ): Promise<number | undefined> {
   const value = await vscode.window.showInputBox({
     title: "Align model context window",
     prompt: fit
       ? `Tokens to pin as num_ctx. Suggested ${fit.numCtx}: ${fit.explanation}`
-      : "Tokens to pin as num_ctx. Use the window your GPU actually sustains — measure with " +
+      : (notMeasured ? `NOT MEASURED — ${notMeasured} The value below is only the window the server runs now. ` : "") +
+        "Tokens to pin as num_ctx. Use the window your GPU actually sustains — measure with " +
         "'ollama ps' during inference and confirm PROCESSOR stays at 100% GPU.",
     value: String(fit?.numCtx ?? suggested ?? 65536),
     validateInput: (raw) => {

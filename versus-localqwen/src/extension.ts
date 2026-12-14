@@ -11,7 +11,7 @@ import { ensureEstimatorClamp } from "./views/estimator-patch-ui";
 import { ensureSpecsReadme, writeAgentInstructions } from "./setup";
 import { VERSUS_VERSION } from "./version";
 import { bestAskTool, looksLikeAskTool, rankAskTools } from "./ask-tool";
-import { advertisedBudget, effectiveWindow, modelInfo } from "./ollama/client";
+import { advertisedBudget, describeWindow, effectiveWindow, loadModel, modelInfo } from "./ollama/client";
 import { alignModelContext } from "./ollama/align";
 import { promptForNumCtx } from "./ollama/align-ui";
 import { DEFAULT_HEADROOM_MIB, Fit, fitWindow, readGpuMemory, windowMiBPerToken } from "./ollama/vram";
@@ -466,14 +466,61 @@ export function activate(context: vscode.ExtensionContext) {
           (await vscode.window.showInputBox({ prompt: "Model tag to align", placeHolder: "qwen4:35b-a3b" }));
         if (!model) return;
 
-        const win = r.window ?? { loadedWindow: null, pinnedNumCtx: null, architecturalMax: null };
+        const url = vscode.workspace
+          .getConfiguration("versus-localqwen")
+          .get<string>("ollamaUrl", "http://127.0.0.1:11434")
+          .replace(/\/+$/, "");
+        let win = r.window ?? { loadedWindow: null, pinnedNumCtx: null, architecturalMax: null };
+        if (r.model !== model) {
+          win = await describeWindow(url, model).catch(() => win);
+        }
+
+        // 0.17.1: the fit is measured against free VRAM WITH the model loaded. When it is
+        // not, the old path fell back to the server's current window and offered it as if
+        // it were a suggestion — 65536 for a card that holds 131072, with nothing saying
+        // why. Say so, and offer to load it.
+        let notMeasured: string | undefined;
+        if (!win.loadedWindow) {
+          const choice = await vscode.window.showWarningMessage(
+            `'${model}' is not loaded in Ollama, so the window your GPU can hold cannot be measured.`,
+            {
+              modal: true,
+              detail:
+                "The suggestion is computed from the VRAM left free while the model is loaded. " +
+                "Load it now (no text is generated; it stays loaded for 10 minutes) and measure — " +
+                "or continue and type the window yourself.",
+            },
+            "Load and measure",
+            "Continue without measuring"
+          );
+          if (choice === undefined) return;
+          if (choice === "Load and measure") {
+            try {
+              await vscode.window.withProgress(
+                { location: vscode.ProgressLocation.Notification, title: `Loading ${model} to measure VRAM...` },
+                () => loadModel(url, model)
+              );
+              win = await describeWindow(url, model);
+            } catch (err) {
+              log(`alignContext: loading ${model} failed — ${err}`);
+            }
+          }
+          if (!win.loadedWindow) {
+            notMeasured =
+              choice === "Load and measure"
+                ? `'${model}' could not be loaded, so nothing was measured.`
+                : `'${model}' is not loaded, so nothing was measured.`;
+          }
+        }
+
         const fit = await suggestWindow(model, win);
         if (fit) {
           log(`alignContext: suggesting ${fit.numCtx} — ${fit.explanation}`);
         } else {
-          log("alignContext: no suggestion (GPU or model figures unavailable, or the model is not loaded)");
+          log(`alignContext: no suggestion — ${notMeasured ?? "GPU or model figures unavailable"}`);
+          if (!notMeasured) notMeasured = "the GPU or the model's figures could not be read.";
         }
-        const numCtx = await promptForNumCtx(effectiveWindow(win), fit);
+        const numCtx = await promptForNumCtx(effectiveWindow(win), fit, notMeasured);
         if (numCtx === undefined) return;
 
         const confirmed = await vscode.window.showWarningMessage(

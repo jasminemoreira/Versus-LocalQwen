@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.17.1] - 2026-12-14
+
+### Align Model Context Window says when it could not measure
+With no model loaded in Ollama, the command fell back to the window the server runs now and offered it as if it were a suggestion. On an RTX 5090 that meant 65536 for a card that holds 131072 for Qwen4, with nothing saying why. The fit is measured from the VRAM left free while the model is loaded, so without a loaded model there is nothing to measure.
+
+- When the model is not loaded, a dialog says so and offers **Load and measure**. This loads the model without generating text, keeps it resident for 10 minutes, and then computes the suggestion. **Continue without measuring** is also offered.
+- If nothing could be measured, the input box starts with "NOT MEASURED —" and the reason, and says the value shown is only the server's current window.
+- A model tag typed by hand is now looked up on its own. Before, the window read was the one of whatever model the status bar was watching.
+- New `loadModel` in the Ollama client.
+
 ## [0.17.0] - 2026-12-14
 
 ### Qwen4-35B-A3B, and what a token of window really costs on Ollama 0.40
