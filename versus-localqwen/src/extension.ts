@@ -14,7 +14,7 @@ import { bestAskTool, looksLikeAskTool, rankAskTools } from "./ask-tool";
 import { advertisedBudget, effectiveWindow, modelInfo } from "./ollama/client";
 import { alignModelContext } from "./ollama/align";
 import { promptForNumCtx } from "./ollama/align-ui";
-import { DEFAULT_HEADROOM_MIB, Fit, fitWindow, kvMiBPerToken, readGpuMemory } from "./ollama/vram";
+import { DEFAULT_HEADROOM_MIB, Fit, fitWindow, readGpuMemory, windowMiBPerToken } from "./ollama/vram";
 import { effectiveBudget, hasDrifted } from "./ollama/estimator-drift";
 import { resetEstimator } from "./ollama/reset-estimator";
 import {
@@ -63,7 +63,8 @@ async function suggestWindow(
     // OLLAMA_KV_CACHE_TYPE from the systemd unit that sets it. Assuming f16
     // overestimates the cost and so errs towards a smaller window.
     const cacheType = cfg.get<string>("kvCacheType", "f16");
-    const perToken = kvMiBPerToken(await modelInfo(url, model), cacheType);
+    // Whole slope — main cache, MTP draft cache and compute buffers (0.17.0).
+    const perToken = windowMiBPerToken(await modelInfo(url, model), cacheType);
     if (perToken === null) return null;
 
     return fitWindow({
@@ -462,7 +463,7 @@ export function activate(context: vscode.ExtensionContext) {
         const r = await contextStatus!.refresh();
         const model =
           r.model ??
-          (await vscode.window.showInputBox({ prompt: "Model tag to align", placeHolder: "qwen3.6:27b" }));
+          (await vscode.window.showInputBox({ prompt: "Model tag to align", placeHolder: "qwen4:35b-a3b" }));
         if (!model) return;
 
         const win = r.window ?? { loadedWindow: null, pinnedNumCtx: null, architecturalMax: null };

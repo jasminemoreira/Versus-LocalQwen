@@ -8,7 +8,7 @@ Same methodology as [Versus · Claude](https://marketplace.visualstudio.com/item
 
 A frontier model behind an API degrades gracefully when a conversation gets long. A local model on a hybrid attention architecture does not.
 
-Models in the `qwen35` family (Qwen3.5, Qwen3.6 and relatives) interleave full attention with linear/SSM layers — `full_attention_interval = 4` means only one layer in four keeps a conventional KV cache. Linear-layer state cannot be partially evicted, so llama.cpp reports:
+Models in the `qwen35` family (Qwen3.5, Qwen3.6 and relatives) and in `qwen4exp` (Qwen4) interleave full attention with linear/SSM layers — `full_attention_interval = 4` means only one layer in four keeps a conventional KV cache. Linear-layer state cannot be partially evicted, so llama.cpp (as shipped with Ollama 0.32) reports:
 
 ```
 KV cache shifting is not supported for this context, disabling KV cache shifting
@@ -19,6 +19,12 @@ Without context shifting there is no sliding window and no graceful degradation.
 
 **No error. No exception. No stop reason the host surfaces.** The visible symptom is a turn that ends with *"I'll create the files now!"* and no tool call. It reads as the model losing the thread. It is the model hitting a wall.
 
+**Ollama 0.40 changed half of this.** Measured on 0.40.22 with `qwen4:35b-a3b` and `qwen3.8:27b`, the log now reads `the context supports bounded partial sequence removal`, and:
+- a prompt **longer than the window is refused** with an explicit error (*"the prompt is longer than the context length currently available to the model"*) instead of being clipped;
+- a prompt that fits but **fills the window while generating still ends the turn**: generation stops at `n_ctx` with `done_reason: "length"` (`truncated = 1` in the server log). The API now says why; whether the chat host shows it is up to the host.
+
+Either way the turn dies. What triggers it — a host budgeting against a window that does not exist — is unchanged, so everything below still applies.
+
 ### Why it triggers far earlier than it should
 
 The Ollama VS Code provider resolves the context window in `sharedContextWindow()` with this precedence:
@@ -28,7 +34,7 @@ The Ollama VS Code provider resolves the context window in `sharedContextWindow(
 3. any `model_info` key ending in `.context_length`
 4. a 32768 fallback
 
-Most published tags pin no `num_ctx`, so resolution falls through to step 3 — the model's **architectural** maximum. For `qwen3.6:27b` that is `262144`. Subtract the provider's 4096 output reserve and VS Code advertises **258048 input tokens** to the chat host.
+Most published tags pin no `num_ctx`, so resolution falls through to step 3 — the model's **architectural** maximum. For `qwen3.6:27b` that is `262144`. Subtract the provider's 4096 output reserve and VS Code advertises **258048 input tokens** to the chat host. For `qwen4:35b-a3b` it is `1048576`: the host is told **1044480 tokens**, sixteen times a 65536 window.
 
 Meanwhile the server honours `OLLAMA_CONTEXT_LENGTH`, typically 32768 or 65536. The host budgets prompts against a window four to eight times larger than the one that exists. Every long turn is built to overflow.
 
@@ -56,6 +62,18 @@ Pin the largest window your GPU sustains **entirely** in VRAM. Measured on an RT
 65536 is the operating point. 128k fits, but a gigabyte of headroom is not enough when VS Code runs on Windows and Ollama in WSL — the desktop compositor competes for the same VRAM, and any figure under `PROCESSOR` other than 100% GPU means spillover.
 
 The KV cache scales unusually gently here (32k→64k costs 1.2 GB) precisely because only 16 of the 64 layers hold a conventional cache. The property that makes the window cheap is the same one that makes overflow fatal.
+
+**Qwen4-35B-A3B on an RTX 5090** (32607 MiB, Ollama 0.40.22, same flash attention and `q8_0` cache). The 36 GB download is not what lands on the card: 13.4 GB of it is the per-layer embedding table, which llama.cpp keeps memory-mapped in system RAM and only looks up. All 42 layers run on the GPU:
+
+| `num_ctx` | `ollama ps` | VRAM used (card) | free | processor | decode |
+|---|---|---|---|---|---|
+| 65536 | 20.9 GB | 26574 MiB | 6.0 GB | 100% GPU | — |
+| 131072 | 21.2 GB | 27770 MiB | 4.8 GB | 100% GPU | 103 tok/s |
+| 262144 | 21.7 GB | 30716 MiB | 1.9 GB | 100% GPU | 58 tok/s |
+
+131072 is the operating point here: 262144 still fits, but under the 2 GB the extension keeps free for the desktop. Only 10 of its 41 blocks hold a K/V cache (the 41st is the MTP draft layer), plus a K-only cache for the sparse-attention indexer.
+
+**What a token of window really costs.** Since Ollama 0.40 the main model's KV cache is not the only thing that grows with `num_ctx`: the MTP draft model (`nextn_predict_layers`) keeps its own cache, always in f16, and the compute buffers grow too. Measured between 65536 and 262144 tokens, the whole slope is **0.0430 MiB/token on qwen3.8:27b** and **0.0211 on qwen4:35b-a3b**. The main cache alone accounts for 77% and 49% of that. Before 0.17.0, the suggested window was sized on the main cache alone, so on Qwen4 it would have proposed 262144 tokens where the card has room for about half.
 
 ## Compaction on a small window
 
@@ -197,7 +215,7 @@ read. Never while the model is generating.
 - **VS Code 1.120+.** Chat and agent mode ship in core; no Copilot subscription is needed.
 - **[Ollama](https://marketplace.visualstudio.com/items?itemName=Ollama.ollama)** — publisher `Ollama`, blue verified badge. Several unverified extensions use the same llama icon; this is the one that registers the `ollama-models` provider exposing local models to the chat picker.
 - **Node.js 18+** on PATH.
-- A model with the `tools` capability. Check with `ollama show <model>`.
+- A model with the `tools` capability. Check with `ollama show <model>`. Tested on `qwen3.6:27b`, `qwen3.8:27b` and `qwen4:35b-a3b`. Qwen4 needs **Ollama 0.40.21+**: older servers do not know the `qwen4exp` architecture.
 
 ## Quick start
 
@@ -231,7 +249,7 @@ At any point, typing `retomar Versus` in chat reloads phase, decisions and instr
 
 ## A note on chat templates
 
-`ollama show --modelfile qwen3.6:27b` reports `TEMPLATE {{ .Prompt }}` — thirteen characters, which looks broken. It is not. The lines below it read `RENDERER qwen3.5` and `PARSER qwen3.5`: Ollama 0.32+ formats chat and parses tool calls natively in Go, outside the runner. The `--no-jinja --chat-template chatml` flags visible on the runner process are harmless, because the runner receives text that is already rendered.
+`ollama show --modelfile qwen3.6:27b` reports `TEMPLATE {{ .Prompt }}` — thirteen characters, which looks broken. It is not. The lines below it read `RENDERER qwen3.5` and `PARSER qwen3.5` (`qwen4` for Qwen4): Ollama 0.32+ formats chat and parses tool calls natively in Go, outside the runner. The `--no-jinja --chat-template chatml` flags visible on the runner process are harmless, because the runner receives text that is already rendered.
 
 So when the model narrates an action in prose instead of calling a tool, look for the cause in the context budget, not the template.
 

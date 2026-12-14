@@ -13,7 +13,7 @@ import {
   splitGuidance,
 } from "../rules/full-guidance";
 import { alignmentModelfile } from "../ollama/align";
-import { DEFAULT_HEADROOM_MIB, fitWindow, kvMiBPerToken } from "../ollama/vram";
+import { DEFAULT_HEADROOM_MIB, fitWindow, kvMiBPerToken, windowMiBPerToken } from "../ollama/vram";
 import { applyPatch, inspect, PATCH_MARKER, revertPatch } from "../ollama/estimator-patch";
 import {
   advertisedBudget,
@@ -2592,6 +2592,44 @@ test("the cache type scales the cost", () => {
   assert.ok(Math.abs(kvMiBPerToken(QWEN_INFO, "q4_0")! / q8 - 0.5) < 0.01);
   assert.ok(Math.abs(kvMiBPerToken(QWEN_INFO, "f16")! / q8 - 2) < 0.01);
   assert.strictEqual(kvMiBPerToken(QWEN_INFO, undefined)!, kvMiBPerToken(QWEN_INFO, "f16")!);
+});
+
+/** qwen3.8:27b as Ollama 0.40 publishes it: 65 blocks, the last one the MTP layer. */
+const QWEN38_INFO = { ...QWEN_INFO, "qwen35.block_count": 65, "qwen35.nextn_predict_layers": 1 };
+/** qwen4:35b-a3b (qwen4exp): 41 blocks, recurrent_layers listed, a sparse-attention indexer. */
+const QWEN4_INFO = {
+  "qwen4exp.block_count": 41,
+  "qwen4exp.nextn_predict_layers": 1,
+  "qwen4exp.attention.head_count_kv": 2,
+  "qwen4exp.attention.key_length": 256,
+  "qwen4exp.attention.indexer.key_length": 128,
+  "qwen4exp.full_attention_interval": 4,
+  "qwen4exp.attention.recurrent_layers": Array.from({ length: 41 }, (_, i) => !(i % 4 === 3 || i === 40)),
+};
+
+test("the MTP layer is not a main-model cache layer (0.17.0)", () => {
+  // llama.cpp moves nextn layers into a draft context: 65 published blocks, 16 cached.
+  const per = kvMiBPerToken(QWEN38_INFO, "q8_0")!;
+  assert.ok(Math.abs(per * 65536 - 2176) < 20, `qwen3.8: ${(per * 65536).toFixed(0)} MiB, llama.cpp says 2176`);
+});
+
+test("qwen4: main cache = 10 layers of K/V plus the indexer's K (llama.cpp: 680 + 170 MiB)", () => {
+  const per = kvMiBPerToken(QWEN4_INFO, "q8_0")!;
+  assert.ok(Math.abs(per * 65536 - 850) < 30, `formula says ${(per * 65536).toFixed(0)} MiB, llama.cpp says 850`);
+});
+
+test("the window slope matches the measured growth, 65536 → 262144 tokens (0.17.0)", () => {
+  // RTX 5090, Ollama 0.40.22, q8_0: llama.cpp buffers and nvidia-smi agree.
+  const cases: Array<[string, Record<string, unknown>, number]> = [
+    ["qwen3.8:27b", QWEN38_INFO, 0.0430],
+    ["qwen4:35b-a3b", QWEN4_INFO, 0.0211],
+  ];
+  for (const [name, info, measured] of cases) {
+    const per = windowMiBPerToken(info, "q8_0")!;
+    assert.ok(per >= measured * 0.99, `${name}: ${per.toFixed(4)} must not undershoot the measured ${measured}`);
+    assert.ok(per <= measured * 1.05, `${name}: ${per.toFixed(4)} should stay within 5% of ${measured}`);
+    assert.ok(kvMiBPerToken(info, "q8_0")! < measured * 0.8, `${name}: the main cache alone undershoots — the old bug`);
+  }
 });
 
 test("an incomplete model_info yields no number rather than a wrong one", () => {

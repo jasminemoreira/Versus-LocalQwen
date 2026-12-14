@@ -101,8 +101,8 @@ it alone.
 
 You are running on a local model whose context window is small and, on hybrid
 attention architectures, **cannot degrade gracefully**. When the prompt fills the
-window there is no sliding, no error and no exception: generation simply stops
-mid-emission. A turn that ends with "I'll create the files now!" and no tool call
+window there is no sliding: a prompt that is too long is cut or refused, and a turn
+that fills the window while generating simply stops mid-emission. A turn that ends with "I'll create the files now!" and no tool call
 is almost always overflow, not confusion. Treat it as a failure, never as success.
 
 - Call \`check_context_budget\` before any turn expected to emit a file, a full

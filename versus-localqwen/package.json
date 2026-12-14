@@ -2,7 +2,7 @@
   "name": "versus-localqwen",
   "displayName": "Versus for Local Qwen",
   "description": "IACDM orchestrator for local models served by Ollama in VS Code Agent Mode. Adds a context-budget guard for architectures without KV cache shifting, where overflow kills generation silently.",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "publisher": "JasmineMoreira",
   "author": "Jasmine Moreira",
   "license": "MIT",
@@ -114,7 +114,7 @@
         "versus-localqwen.model": {
           "type": "string",
           "default": "",
-          "description": "Model tag to monitor (e.g. qwen3.6:27b). When empty, the first loaded model reported by /api/ps is used, falling back to the first entry in /api/tags."
+          "description": "Model tag to monitor (e.g. qwen4:35b-a3b). When empty, the first loaded model reported by /api/ps is used, falling back to the first entry in /api/tags."
         },
         "versus-localqwen.generationReserve": {
           "type": "number",

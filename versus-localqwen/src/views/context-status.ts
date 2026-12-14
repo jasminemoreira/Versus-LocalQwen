@@ -258,8 +258,8 @@ export class ContextStatus implements vscode.Disposable {
         "",
         `⚠️ The host budgets **${r.hostVerdict.hostInput}** input tokens against a ` +
           `**${r.hostVerdict.serverWindow}** server window — **${factor}x** too large. Ollama ` +
-          "clips the excess instead of failing, and this architecture cannot shift its KV cache, " +
-          "so long turns die mid-emission with no error.",
+          "clips the excess (before 0.40) or refuses the prompt (0.40+), and a turn that fills the " +
+          "window while generating stops mid-emission either way.",
         "",
         "Run **Versus LocalQwen: Align Model Context Window** to fix."
       );
@@ -270,8 +270,8 @@ export class ContextStatus implements vscode.Disposable {
       lines.push(
         "",
         `⚠️ The chat host budgets prompts **${factor}x larger** than the server can hold. ` +
-          "Ollama clips the excess instead of failing, and this architecture cannot shift its KV " +
-          "cache — so long turns die mid-emission with no error.",
+          "Ollama clips the excess (before 0.40) or refuses the prompt (0.40+), and a turn that " +
+          "fills the window while generating stops mid-emission either way.",
         "",
         "Run **Versus LocalQwen: Align Model Context Window** to fix."
       );
@@ -399,11 +399,11 @@ export class ContextStatus implements vscode.Disposable {
     const message = overByMeasurement
       ? `Versus: the chat host budgets ${(r.hostVerdict as { hostInput: number }).hostInput} input ` +
         `tokens for ${r.model} but the server runs a ${(r.hostVerdict as { serverWindow: number }).serverWindow} ` +
-        `window. Prompts will be clipped and long turns will die mid-emission.`
+        `window. Oversized prompts will be clipped or refused, and long turns will die mid-emission.`
       : r.alignment!.state === "misaligned"
         ? `Versus: ${r.model} advertises ${r.alignment!.advertisedInput} input tokens to the chat ` +
-          `host but the server runs a ${r.alignment!.realWindow} window. Prompts will be clipped ` +
-          `and long turns will die mid-emission.`
+          `host but the server runs a ${r.alignment!.realWindow} window. Oversized prompts will be clipped ` +
+          `or refused, and long turns will die mid-emission.`
         : `Versus: ${r.model} pins no num_ctx, so the chat host will advertise ` +
           `${r.alignment!.advertisedInput} input tokens regardless of what the server can hold.`;
 

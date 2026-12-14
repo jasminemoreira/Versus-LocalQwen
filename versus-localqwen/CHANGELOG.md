@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.17.0] - 2026-12-14
+
+### Qwen4-35B-A3B, and what a token of window really costs on Ollama 0.40
+Tested on `qwen4:35b-a3b` (architecture `qwen4exp`) on an RTX 5090 with Ollama 0.40.22. The extension never pinned a model, so Qwen4 works as it is. But on Ollama 0.40 the window suggestion was wrong for both models, in the unsafe direction.
+
+- **The window slope counts everything that grows with `num_ctx`.** Since Ollama 0.40, two more things grow besides the main model's KV cache: the MTP draft model (`nextn_predict_layers`), whose cache is always f16, and the compute buffers. A sparse-attention indexer, as in Qwen4, adds a K-only cache of its own.
+  - Measured between 65536 and 262144 tokens: 0.0430 MiB/token on qwen3.8:27b and 0.0211 on qwen4:35b-a3b. llama.cpp buffers and nvidia-smi agree.
+  - The old estimate was 0.0331 and 0.0104, so on Qwen4 *Align Model Context Window* would have suggested 262144 tokens. That leaves 1.9 GB free, under the 2 GB kept for the desktop.
+  - It now suggests 131072, which was loaded and confirmed: 100% GPU, 4.8 GB free (4.3 predicted), 103 tok/s.
+  - New `windowMiBPerToken`; `kvMiBPerToken` stays the main cache only.
+- **Cache layers counted right.** `block_count` includes the MTP layer, which llama.cpp moves into the draft context: 16 cached layers of 65 on qwen3.8 and 10 of 41 on qwen4. When the model lists `attention.recurrent_layers`, that list is used instead of the interval.
+- **Overflow messages match Ollama 0.40.** A prompt longer than the window is now refused with an explicit error instead of being clipped. A turn that fills the window while generating still stops, with `done_reason: "length"`. The status bar, the notification and the injected context discipline now say "clipped or refused". The README documents both behaviours.
+- **README:** Qwen4 sizing table (65536 / 131072 / 262144). Qwen4's 1M architectural window means an unpinned tag advertises 1044480 tokens, 16× a 65536 server. Requirements note Ollama 0.40.21+ for Qwen4. The model placeholder is now `qwen4:35b-a3b`.
+- 3 tests, using the measured numbers of both models.
+
 ## [0.16.0] - 2026-12-11
 
 ### The 2↔3 loop uses its own history, in a fixed order (port of Versus Claude 0.20.0)
